@@ -34,15 +34,16 @@ Pin callers to `@v1` (or a commit SHA):
 
 ## Agent Customizations
 
-- `AGENTS.md`: Shared rules loaded across all chats in projects with `app-ops` attached (privacy policy hosting & workflow reuse standards).
+- `AGENTS.md`: Shared rules loaded across all chats in projects with `app-ops` attached (privacy policy hosting, workflow reuse, and per-repo `AGENTS.md` / `README.md` / `todo.md` standards).
 - `.agents/skills/reuse-play-workflows/SKILL.md`: Instructions and caller templates for onboarding any Android or Flutter app repo to these workflows.
 
 ## Onboarding a New App Repo
 
-1. Add the thin caller workflows in `.github/workflows/` (`android-ci.yml`, `play-store-release.yml`, `play-store-listing.yml`) referencing `@v1`.
-2. Add repository secrets: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD` (plus `GOOGLE_SERVICES_JSON_BASE64` for Firebase apps and optional `KEY_ALIAS` if not `upload`).
-3. Grant the app repo OIDC access to `github-play-publisher@play-store-developer-517910.iam.gserviceaccount.com` (`roles/iam.workloadIdentityUser`).
-4. Add `play-store/` (`details.json`, `listings/<locale>/`, `images/`, `whatsnew/`) and add the app's privacy policy under `policies/` + `docs/` in this repo.
+1. Add root `AGENTS.md`, `README.md`, and `todo.md` following the shared standards in `AGENTS.md`.
+2. Add the thin caller workflows in `.github/workflows/` (`android-ci.yml`, `play-store-release.yml`, `play-store-listing.yml`) referencing `@v1`.
+3. Add repository secrets: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD` (plus `GOOGLE_SERVICES_JSON_BASE64` for Firebase apps and optional `KEY_ALIAS` if not `upload`).
+4. Grant the app repo OIDC access to `github-play-publisher@play-store-developer-517910.iam.gserviceaccount.com` (`roles/iam.workloadIdentityUser`).
+5. Add `play-store/` (`details.json`, `listings/<locale>/`, `images/`, `whatsnew/`) and add the app's privacy policy under `policies/` + `docs/` in this repo.
 
 ## Contact
 
