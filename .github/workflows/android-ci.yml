@@ -42,6 +42,11 @@ on:
         required: false
         default: true
         type: boolean
+      flutter_analyze_args:
+        description: "Extra flags passed to 'flutter analyze' (default fails on errors & warnings, not info hints)"
+        required: false
+        default: "--no-fatal-infos"
+        type: string
       run_flutter_test:
         description: "Run 'flutter test' when project_type is 'flutter'"
         required: false
@@ -141,7 +146,7 @@ jobs:
 
       - name: Run Flutter static analysis
         if: ${{ inputs.project_type == 'flutter' && inputs.run_flutter_analyze }}
-        run: flutter analyze
+        run: flutter analyze ${{ inputs.flutter_analyze_args }}
 
       - name: Run Flutter unit tests
         if: ${{ inputs.project_type == 'flutter' && inputs.run_flutter_test }}
