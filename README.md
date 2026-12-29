@@ -1,6 +1,22 @@
 # app-ops
 
-Shared GitHub Actions reusable workflows, Google Play Store listing automation, and agent skills for `goldfinch-greenfinch` apps (native Android & Flutter).
+Public shared hub for `goldfinch-greenfinch` apps (native Android & Flutter): GitHub Actions reusable workflows, Google Play Store listing automation, agent skills/guidelines, and hosted app privacy policies.
+
+## Live Privacy Policy URLs (GitHub Pages)
+
+Published from `main:/docs` so individual app source repositories can remain private:
+
+| App | Source Repo | Live Privacy Policy URL |
+| --- | --- | --- |
+| **All Apps (Index)** | — | https://goldfinch-greenfinch.github.io/app-ops/ |
+| **Dandelion Book** | `Kids-Memories-App` | https://goldfinch-greenfinch.github.io/app-ops/dandelion-book/ |
+| **Froggy Blitz** | `Froggy-Blitz-Maths-and-English` | https://goldfinch-greenfinch.github.io/app-ops/froggy-blitz/ |
+| **Bird Whizz** | `bird-whizz` | https://goldfinch-greenfinch.github.io/app-ops/bird-whizz/ |
+
+To add a new app's privacy policy:
+1. Add `policies/<app-slug>.md` and `docs/<app-slug>/index.html`.
+2. Add a card in `docs/index.html` and a row in the table above.
+3. Push to `main`; GitHub Pages updates automatically.
 
 ## Reusable Workflows
 
@@ -16,17 +32,18 @@ Pin callers to `@v1` (or a commit SHA):
 
 - `actions/play-store-sync`: Composite action wrapping `sync_play_store.py` (offline validation + idempotent SHA-256 image & metadata sync via Android Publisher API v3).
 
-## Agent Skills
+## Agent Customizations
 
+- `AGENTS.md`: Shared rules loaded across all chats in projects with `app-ops` attached (privacy policy hosting & workflow reuse standards).
 - `.agents/skills/reuse-play-workflows/SKILL.md`: Instructions and caller templates for onboarding any Android or Flutter app repo to these workflows.
-
-## Repository Settings
-
-This repository is private and configured with **Settings → Actions → General → Access → Accessible from repositories owned by `goldfinch-greenfinch`** (`access_level: user`) so private app repos under `goldfinch-greenfinch` can call these workflows and actions.
 
 ## Onboarding a New App Repo
 
 1. Add the thin caller workflows in `.github/workflows/` (`android-ci.yml`, `play-store-release.yml`, `play-store-listing.yml`) referencing `@v1`.
 2. Add repository secrets: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD` (plus `GOOGLE_SERVICES_JSON_BASE64` for Firebase apps and optional `KEY_ALIAS` if not `upload`).
 3. Grant the app repo OIDC access to `github-play-publisher@play-store-developer-517910.iam.gserviceaccount.com` (`roles/iam.workloadIdentityUser`).
-4. Add `play-store/` (`details.json`, `listings/<locale>/`, `images/`, `whatsnew/`).
+4. Add `play-store/` (`details.json`, `listings/<locale>/`, `images/`, `whatsnew/`) and add the app's privacy policy under `policies/` + `docs/` in this repo.
+
+## Contact
+
+Developer contact: **adamlaurajacob@gmail.com**
