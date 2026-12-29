@@ -137,6 +137,12 @@ jobs:
       id-token: write
 
     steps:
+      - name: Free disk space (Flutter)
+        if: ${{ inputs.project_type == 'flutter' }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/.ghcup
+          df -h
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
