@@ -33,3 +33,7 @@ Cross-project rules that apply to every Android and Flutter app under `goldfinch
   - When deferring follow-ups, discovering bugs, or capturing new feature ideas during a task, add a concise checkbox item to `todo.md`.
   - Never record secrets, credentials, or private user data in `todo.md` (especially in public repos like `app-ops`).
 
+## 5. Git Persistence & Auto-Push (Strict)
+- **Always commit and push without asking:** Remote conversation VMs are isolated per conversation, so unpushed work does not persist to future chats. After completing and verifying any code, config, or documentation changes in a Git repository with a remote, ALWAYS stage, commit with a clear message, and `git push` to the active branch automatically without asking first, and report the commit SHA and branch.
+- **If not a Git repository (or no remote):** Do not leave changes stranded on the VM—explicitly ask the user whether to initialize a Git repo / create and attach a GitHub repository and push the changes.
+- **Safety guardrails:** Never commit secrets, keystores, `.env` files, or credentials, and never force-push (`--force`). If a push is rejected or auth fails, stop and report the error.
