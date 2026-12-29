@@ -1,0 +1,177 @@
+name: Reusable Android CI (Build & Test)
+
+on:
+  workflow_call:
+    inputs:
+      artifact_name:
+        description: "Name of the uploaded debug APK workflow artifact"
+        required: true
+        type: string
+      project_type:
+        description: "Project type: 'android' (native Gradle) or 'flutter'"
+        required: false
+        default: "android"
+        type: string
+      java_version:
+        description: "Temurin JDK version"
+        required: false
+        default: "21"
+        type: string
+      gradle_tasks:
+        description: "Gradle tasks to run for native Android projects"
+        required: false
+        default: ":app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace"
+        type: string
+      debug_apk_path:
+        description: "Override path to the debug APK (defaults by project_type)"
+        required: false
+        default: ""
+        type: string
+      flutter_version:
+        description: "Optional pinned Flutter version (empty uses latest on flutter_channel)"
+        required: false
+        default: ""
+        type: string
+      flutter_channel:
+        description: "Flutter SDK channel when project_type is 'flutter'"
+        required: false
+        default: "stable"
+        type: string
+      run_flutter_analyze:
+        description: "Run 'flutter analyze' when project_type is 'flutter'"
+        required: false
+        default: true
+        type: boolean
+      run_flutter_test:
+        description: "Run 'flutter test' when project_type is 'flutter'"
+        required: false
+        default: true
+        type: boolean
+      retention_days:
+        description: "Artifact retention in days"
+        required: false
+        default: 14
+        type: number
+    secrets:
+      GOOGLE_SERVICES_JSON_BASE64:
+        description: "Optional base64-encoded google-services.json for Firebase apps"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ inputs.project_type }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ inputs.java_version }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: ${{ inputs.java_version }}
+
+      - name: Set up Gradle
+        if: ${{ inputs.project_type == 'android' }}
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Flutter
+        if: ${{ inputs.project_type == 'flutter' }}
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ inputs.flutter_version }}
+          channel: ${{ inputs.flutter_channel }}
+          cache: true
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            set +o pipefail
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Decode google-services.json (if secret configured)
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          PROJECT_TYPE: ${{ inputs.project_type }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            TARGET="app/google-services.json"
+            if [ "$PROJECT_TYPE" = "flutter" ]; then
+              TARGET="android/app/google-services.json"
+            fi
+            mkdir -p "$(dirname "$TARGET")"
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > "$TARGET"
+          fi
+
+      - name: Prepare debug keystore (native Android)
+        if: ${{ inputs.project_type == 'android' }}
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Ensure Gradle wrapper is executable
+        if: ${{ inputs.project_type == 'android' }}
+        run: chmod +x gradlew
+
+      - name: Run unit tests, lint, and debug build (native Android)
+        if: ${{ inputs.project_type == 'android' }}
+        run: ./gradlew ${{ inputs.gradle_tasks }}
+
+      - name: Install Flutter dependencies
+        if: ${{ inputs.project_type == 'flutter' }}
+        run: flutter pub get
+
+      - name: Run Flutter static analysis
+        if: ${{ inputs.project_type == 'flutter' && inputs.run_flutter_analyze }}
+        run: flutter analyze
+
+      - name: Run Flutter unit tests
+        if: ${{ inputs.project_type == 'flutter' && inputs.run_flutter_test }}
+        run: flutter test
+
+      - name: Build Flutter debug APK
+        if: ${{ inputs.project_type == 'flutter' }}
+        run: flutter build apk --debug
+
+      - name: Resolve debug APK path
+        id: apk
+        env:
+          CUSTOM_PATH: ${{ inputs.debug_apk_path }}
+          PROJECT_TYPE: ${{ inputs.project_type }}
+        run: |
+          if [ -n "$CUSTOM_PATH" ]; then
+            echo "path=$CUSTOM_PATH" >> "$GITHUB_OUTPUT"
+          elif [ "$PROJECT_TYPE" = "flutter" ]; then
+            echo "path=build/app/outputs/flutter-apk/app-debug.apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: ${{ inputs.retention_days }}
+
+      - name: Clean up decoded secrets and temporary keystore
+        if: always()
+        run: rm -f debug.keystore app/google-services.json android/app/google-services.json

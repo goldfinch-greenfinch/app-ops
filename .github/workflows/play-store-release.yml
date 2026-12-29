@@ -1,0 +1,309 @@
+name: Reusable Google Play Release
+
+on:
+  workflow_call:
+    inputs:
+      package_name:
+        description: "Android applicationId in Google Play Console"
+        required: true
+        type: string
+      artifact_name:
+        description: "Name of the uploaded signed AAB workflow artifact"
+        required: true
+        type: string
+      project_type:
+        description: "Project type: 'android' (native Gradle) or 'flutter'"
+        required: false
+        default: "android"
+        type: string
+      track:
+        description: "Google Play release track (internal, alpha, beta, production)"
+        required: false
+        default: "internal"
+        type: string
+      status:
+        description: "Release status ('completed' or 'draft')"
+        required: false
+        default: "completed"
+        type: string
+      upload_to_play:
+        description: "Upload signed AAB directly to Google Play Console"
+        required: false
+        default: true
+        type: boolean
+      whats_new_directory:
+        description: "Directory containing whatsnew-<locale> release notes (skipped if absent or empty)"
+        required: false
+        default: "play-store/whatsnew"
+        type: string
+      java_version:
+        description: "Temurin JDK version"
+        required: false
+        default: "21"
+        type: string
+      key_alias:
+        description: "Upload keystore key alias (overridden by KEY_ALIAS secret if set)"
+        required: false
+        default: "upload"
+        type: string
+      require_google_services:
+        description: "Fail if GOOGLE_SERVICES_JSON_BASE64 secret is missing"
+        required: false
+        default: false
+        type: boolean
+      run_tests:
+        description: "Run unit tests before building the release AAB"
+        required: false
+        default: true
+        type: boolean
+      gradle_test_task:
+        description: "Gradle unit test task for native Android projects"
+        required: false
+        default: ":app:testDebugUnitTest --stacktrace"
+        type: string
+      gradle_bundle_task:
+        description: "Gradle bundle task for native Android projects"
+        required: false
+        default: ":app:bundleRelease --stacktrace"
+        type: string
+      aab_path:
+        description: "Override path to the release AAB (defaults by project_type)"
+        required: false
+        default: ""
+        type: string
+      flutter_version:
+        description: "Optional pinned Flutter version (empty uses latest on flutter_channel)"
+        required: false
+        default: ""
+        type: string
+      flutter_channel:
+        description: "Flutter SDK channel when project_type is 'flutter'"
+        required: false
+        default: "stable"
+        type: string
+      base_version_code:
+        description: "For Flutter builds: if >= 0, passes --build-number=$((base_version_code + github.run_number))"
+        required: false
+        default: -1
+        type: number
+      workload_identity_provider:
+        description: "GCP Workload Identity Provider resource name"
+        required: false
+        default: "projects/455048723691/locations/global/workloadIdentityPools/github-actions/providers/github"
+        type: string
+      service_account:
+        description: "GCP Service Account email for Google Play Console"
+        required: false
+        default: "github-play-publisher@play-store-developer-517910.iam.gserviceaccount.com"
+        type: string
+      allowed_ref:
+        description: "Only run release job on this ref (set empty string to allow any ref)"
+        required: false
+        default: "refs/heads/main"
+        type: string
+      retention_days:
+        description: "Signed AAB artifact retention in days"
+        required: false
+        default: 30
+        type: number
+    secrets:
+      KEYSTORE_BASE64:
+        description: "Base64-encoded upload keystore (.jks)"
+        required: true
+      STORE_PASSWORD:
+        description: "Upload keystore password"
+        required: true
+      KEY_PASSWORD:
+        description: "Upload key password"
+        required: true
+      KEY_ALIAS:
+        description: "Optional upload key alias secret (overrides inputs.key_alias)"
+        required: false
+      GOOGLE_SERVICES_JSON_BASE64:
+        description: "Optional base64-encoded google-services.json for Firebase apps"
+        required: false
+
+permissions: {}
+
+jobs:
+  build-and-deploy:
+    name: Build & Deploy (${{ inputs.package_name }})
+    if: >-
+      github.repository_owner == 'goldfinch-greenfinch' &&
+      (inputs.allowed_ref == '' || github.ref == inputs.allowed_ref)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ inputs.java_version }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: ${{ inputs.java_version }}
+
+      - name: Set up Gradle
+        if: ${{ inputs.project_type == 'android' }}
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Flutter
+        if: ${{ inputs.project_type == 'flutter' }}
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ inputs.flutter_version }}
+          channel: ${{ inputs.flutter_channel }}
+          cache: true
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            set +o pipefail
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Validate signing secrets and decode upload keystore
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS_VALUE: ${{ secrets.KEY_ALIAS || inputs.key_alias }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          REQUIRE_GOOGLE_SERVICES: ${{ inputs.require_google_services }}
+          PROJECT_TYPE: ${{ inputs.project_type }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Missing KEYSTORE_BASE64 repository secret."
+            exit 1
+          fi
+          if [ -z "$STORE_PASSWORD" ]; then
+            echo "::error::Missing STORE_PASSWORD repository secret."
+            exit 1
+          fi
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing KEY_PASSWORD repository secret."
+            exit 1
+          fi
+          if [ "$REQUIRE_GOOGLE_SERVICES" = "true" ] && [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::Missing GOOGLE_SERVICES_JSON_BASE64 repository secret."
+            exit 1
+          fi
+
+          KEYSTORE_FILE="${GITHUB_WORKSPACE}/my-upload-key.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS_VALUE" >/dev/null
+
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            TARGET="app/google-services.json"
+            if [ "$PROJECT_TYPE" = "flutter" ]; then
+              TARGET="android/app/google-services.json"
+            fi
+            mkdir -p "$(dirname "$TARGET")"
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > "$TARGET"
+          fi
+
+          if [ "$PROJECT_TYPE" = "flutter" ] && [ -d "android" ]; then
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' \
+              "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS_VALUE" "$KEYSTORE_FILE" \
+              > android/key.properties
+          fi
+
+      - name: Ensure Gradle wrapper is executable
+        if: ${{ inputs.project_type == 'android' }}
+        run: chmod +x gradlew
+
+      - name: Run unit tests (native Android)
+        if: ${{ inputs.project_type == 'android' && inputs.run_tests }}
+        run: ./gradlew ${{ inputs.gradle_test_task }}
+
+      - name: Build signed release AAB (native Android)
+        if: ${{ inputs.project_type == 'android' }}
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || inputs.key_alias }}
+          CI_RUN_NUMBER: ${{ github.run_number }}
+        run: ./gradlew ${{ inputs.gradle_bundle_task }}
+
+      - name: Install Flutter dependencies
+        if: ${{ inputs.project_type == 'flutter' }}
+        run: flutter pub get
+
+      - name: Run Flutter unit tests
+        if: ${{ inputs.project_type == 'flutter' && inputs.run_tests }}
+        run: flutter test
+
+      - name: Build signed release AAB (Flutter)
+        if: ${{ inputs.project_type == 'flutter' }}
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || inputs.key_alias }}
+          BASE_VERSION_CODE: ${{ inputs.base_version_code }}
+          CI_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          ARGS=(build appbundle --release)
+          if [ "$BASE_VERSION_CODE" -ge 0 ]; then
+            BUILD_NUMBER=$((BASE_VERSION_CODE + CI_RUN_NUMBER))
+            echo "Using computed Flutter build number: $BUILD_NUMBER (base=$BASE_VERSION_CODE + run=$CI_RUN_NUMBER)"
+            ARGS+=(--build-number="$BUILD_NUMBER")
+          fi
+          flutter "${ARGS[@]}"
+
+      - name: Resolve release AAB path and release notes directory
+        id: paths
+        env:
+          CUSTOM_AAB: ${{ inputs.aab_path }}
+          PROJECT_TYPE: ${{ inputs.project_type }}
+          WHATS_NEW_DIR: ${{ inputs.whats_new_directory }}
+        run: |
+          if [ -n "$CUSTOM_AAB" ]; then
+            echo "aab=$CUSTOM_AAB" >> "$GITHUB_OUTPUT"
+          elif [ "$PROJECT_TYPE" = "flutter" ]; then
+            echo "aab=build/app/outputs/bundle/release/app-release.aab" >> "$GITHUB_OUTPUT"
+          else
+            echo "aab=app/build/outputs/bundle/release/app-release.aab" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ -n "$WHATS_NEW_DIR" ] && [ -d "$WHATS_NEW_DIR" ] && [ -n "$(ls -A "$WHATS_NEW_DIR" 2>/dev/null)" ]; then
+            echo "whatsnew=$WHATS_NEW_DIR" >> "$GITHUB_OUTPUT"
+          else
+            echo "whatsnew=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload signed AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ steps.paths.outputs.aab }}
+          retention-days: ${{ inputs.retention_days }}
+
+      - name: Authenticate to Google Cloud via OIDC
+        id: google-auth
+        if: ${{ inputs.upload_to_play }}
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ inputs.workload_identity_provider }}
+          service_account: ${{ inputs.service_account }}
+          create_credentials_file: true
+
+      - name: Upload AAB to Google Play Console
+        if: ${{ inputs.upload_to_play }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: ${{ steps.google-auth.outputs.credentials_file_path }}
+          packageName: ${{ inputs.package_name }}
+          releaseFiles: ${{ steps.paths.outputs.aab }}
+          track: ${{ inputs.track }}
+          status: ${{ inputs.status }}
+          whatsNewDirectory: ${{ steps.paths.outputs.whatsnew }}
+
+      - name: Clean up decoded secrets and keystore
+        if: always()
+        run: rm -f my-upload-key.jks android/key.properties app/google-services.json android/app/google-services.json

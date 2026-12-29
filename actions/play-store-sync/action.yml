@@ -1,0 +1,94 @@
+name: "Play Store Listing Validator & Sync"
+description: "Validates play-store/ metadata & assets offline or syncs them to Google Play Console via Android Publisher API v3."
+
+inputs:
+  mode:
+    description: "Execution mode: 'validate' (offline only) or 'sync' (calls Google Play API)"
+    required: true
+  package_name:
+    description: "Android applicationId in Google Play Console (required when mode is 'sync')"
+    required: false
+    default: ""
+  play_store_dir:
+    description: "Path to the play-store directory in the calling repository"
+    required: false
+    default: "play-store"
+  credentials_file:
+    description: "Path to Google Cloud ADC / OIDC credentials JSON (required when mode is 'sync')"
+    required: false
+    default: ""
+  dry_run:
+    description: "Validate against Google Play API without committing changes"
+    required: false
+    default: "false"
+  skip_images:
+    description: "Sync text metadata and contact details only (skip icons, feature graphic, screenshots)"
+    required: false
+    default: "false"
+  force_images:
+    description: "Force re-uploading images even if SHA-256 matches Play Console"
+    required: false
+    default: "false"
+  changes_not_sent_for_review:
+    description: "Stage changes in Play Console without automatically submitting for review"
+    required: false
+    default: "false"
+  python_version:
+    description: "Python version to use"
+    required: false
+    default: "3.12"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python_version }}
+
+    - name: Validate Play Store metadata, release notes, and graphics
+      if: ${{ inputs.mode == 'validate' }}
+      shell: bash
+      env:
+        PLAY_STORE_DIR: ${{ inputs.play_store_dir }}
+      run: |
+        python3 "${{ github.action_path }}/sync_play_store.py" \
+          --play-store-dir "$PLAY_STORE_DIR" \
+          --validate-only
+
+    - name: Install Google Play API client dependencies
+      if: ${{ inputs.mode == 'sync' }}
+      shell: bash
+      run: |
+        pip install --disable-pip-version-check -r "${{ github.action_path }}/requirements.txt"
+
+    - name: Sync Play Store listing and graphics
+      if: ${{ inputs.mode == 'sync' }}
+      shell: bash
+      env:
+        GOOGLE_APPLICATION_CREDENTIALS: ${{ inputs.credentials_file }}
+        PACKAGE_NAME: ${{ inputs.package_name }}
+        PLAY_STORE_DIR: ${{ inputs.play_store_dir }}
+        INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        INPUT_SKIP_IMAGES: ${{ inputs.skip_images }}
+        INPUT_FORCE_IMAGES: ${{ inputs.force_images }}
+        INPUT_STAGE_ONLY: ${{ inputs.changes_not_sent_for_review }}
+      run: |
+        if [ -z "$PACKAGE_NAME" ]; then
+          echo "::error::package_name input is required when mode is 'sync'."
+          exit 1
+        fi
+        ARGS=(--package-name "$PACKAGE_NAME" --play-store-dir "$PLAY_STORE_DIR")
+        if [ "$INPUT_DRY_RUN" = "true" ]; then
+          ARGS+=(--dry-run)
+        fi
+        if [ "$INPUT_SKIP_IMAGES" = "true" ]; then
+          ARGS+=(--skip-images)
+        fi
+        if [ "$INPUT_FORCE_IMAGES" = "true" ]; then
+          ARGS+=(--force-images)
+        fi
+        if [ "$INPUT_STAGE_ONLY" = "true" ]; then
+          ARGS+=(--changes-not-sent-for-review)
+        fi
+        python3 "${{ github.action_path }}/sync_play_store.py" "${ARGS[@]}"

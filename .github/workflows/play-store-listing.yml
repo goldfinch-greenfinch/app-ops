@@ -1,0 +1,104 @@
+name: Reusable Google Play Listing Sync
+
+on:
+  workflow_call:
+    inputs:
+      package_name:
+        description: "Android applicationId in Google Play Console"
+        required: true
+        type: string
+      play_store_dir:
+        description: "Path to the play-store directory in the calling repository"
+        required: false
+        default: "play-store"
+        type: string
+      dry_run:
+        description: "Validate against Google Play API without committing changes"
+        required: false
+        default: false
+        type: boolean
+      skip_images:
+        description: "Sync text metadata and contact details only (skip icon, feature graphic, and screenshots)"
+        required: false
+        default: false
+        type: boolean
+      force_images:
+        description: "Force re-uploading images even if SHA-256 matches Play Console"
+        required: false
+        default: false
+        type: boolean
+      changes_not_sent_for_review:
+        description: "Stage changes in Play Console without automatically submitting for review"
+        required: false
+        default: false
+        type: boolean
+      workload_identity_provider:
+        description: "GCP Workload Identity Provider resource name"
+        required: false
+        default: "projects/455048723691/locations/global/workloadIdentityPools/github-actions/providers/github"
+        type: string
+      service_account:
+        description: "GCP Service Account email for Google Play Console"
+        required: false
+        default: "github-play-publisher@play-store-developer-517910.iam.gserviceaccount.com"
+        type: string
+      allowed_ref:
+        description: "Only run sync job on this ref (set empty string to allow any ref)"
+        required: false
+        default: "refs/heads/main"
+        type: string
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate Store Listing Metadata & Assets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Play Store metadata, release notes, and graphics
+        uses: goldfinch-greenfinch/app-ops/actions/play-store-sync@v1
+        with:
+          mode: validate
+          play_store_dir: ${{ inputs.play_store_dir }}
+
+  sync-listing:
+    name: Sync Listing to Google Play Console
+    needs: validate
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.repository_owner == 'goldfinch-greenfinch' &&
+      (inputs.allowed_ref == '' || github.ref == inputs.allowed_ref)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud via OIDC
+        id: google-auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ inputs.workload_identity_provider }}
+          service_account: ${{ inputs.service_account }}
+          create_credentials_file: true
+
+      - name: Sync Play Store listing and graphics
+        uses: goldfinch-greenfinch/app-ops/actions/play-store-sync@v1
+        with:
+          mode: sync
+          package_name: ${{ inputs.package_name }}
+          play_store_dir: ${{ inputs.play_store_dir }}
+          credentials_file: ${{ steps.google-auth.outputs.credentials_file_path }}
+          dry_run: ${{ inputs.dry_run }}
+          skip_images: ${{ inputs.skip_images }}
+          force_images: ${{ inputs.force_images }}
+          changes_not_sent_for_review: ${{ inputs.changes_not_sent_for_review }}
