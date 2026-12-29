@@ -20,6 +20,7 @@ Inspect the target app repo first to determine:
 - **`artifact_name` prefix**: Short kebab-case app slug (e.g. `froggy-blitz`, `dandelion-book`, `bird-whizz`).
 - **Firebase**: Whether `app/google-services.json` (or `android/app/google-services.json`) is required (`require_google_services: true` + `GOOGLE_SERVICES_JSON_BASE64` secret).
 - **Flutter extras** (if `project_type: flutter`):
+  - `flutter_version`: pin to the repo's Flutter version (check `.metadata` revision / `pubspec.yaml` Dart SDK) so future Flutter releases don't break Gradle wrapper compatibility.
   - `java_version`: match `android/app/build.gradle.kts` (`"17"` or `"21"`).
   - `base_version_code`: current highest Play Console versionCode so CI computes `--build-number=$((base_version_code + github.run_number))` (omit or `-1` to use `pubspec.yaml` as-is).
   - Ensure `android/app/build.gradle.kts` handles missing `key.properties` safely (using `as? String`) so debug CI builds do not crash when `key.properties` is absent.
