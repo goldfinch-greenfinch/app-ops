@@ -12,6 +12,7 @@ Published from `main:/docs` so individual app source repositories can remain pri
 | **Dandelion Book** | `Kids-Memories-App` | https://goldfinch-greenfinch.github.io/app-ops/dandelion-book/ |
 | **Froggy Blitz** | `Froggy-Blitz-Maths-and-English` | https://goldfinch-greenfinch.github.io/app-ops/froggy-blitz/ |
 | **Bird Whizz** | `bird-whizz` | https://goldfinch-greenfinch.github.io/app-ops/bird-whizz/ |
+| **NestQuest** | `NestQuest` | https://goldfinch-greenfinch.github.io/app-ops/nestquest/ |
 
 To add a new app's privacy policy:
 1. Add `policies/<app-slug>.md` and `docs/<app-slug>/index.html`.
